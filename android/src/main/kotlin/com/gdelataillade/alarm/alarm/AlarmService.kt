@@ -88,6 +88,22 @@ class AlarmService : Service() {
 
         @JvmStatic
         var ringingAlarmIds: List<Int> = listOf()
+
+        /**
+         * The alarm on screen whose sound the ringer mode withheld.
+         *
+         * It is still going, with its notification and perhaps its vibration,
+         * until someone stops it. Kept apart from [ringingAlarmIds], which
+         * lists what is audible: a silent alarm must not hold back the next
+         * one the way an audible one does.
+         */
+        @JvmStatic
+        var silentAlarmId: Int? = null
+
+        /** Whether [id] is going, with or without sound. */
+        @JvmStatic
+        fun isRinging(id: Int): Boolean =
+            ringingAlarmIds.contains(id) || silentAlarmId == id
     }
 
     private var alarmId: Int = 0
@@ -287,6 +303,7 @@ class AlarmService : Service() {
 
         // Update the list of ringing alarms
         ringingAlarmIds = audioService?.getPlayingMediaPlayersIds() ?: listOf()
+        silentAlarmId = if (silenceAudio) id else null
 
         if (previousForegroundId != null &&
             previousForegroundId != id &&
@@ -439,7 +456,7 @@ class AlarmService : Service() {
     /// Stops the service only when no alarm is ringing, so an invalid start
     /// command can never kill an in-progress alarm.
     private fun stopSelfIfIdle() {
-        if (ringingAlarmIds.isEmpty()) {
+        if (ringingAlarmIds.isEmpty() && silentAlarmId == null) {
             stopSelf()
         }
     }
@@ -588,7 +605,7 @@ class AlarmService : Service() {
      * anything.
      */
     fun restoreNotification(alarmId: Int) {
-        if (!ringingAlarmIds.contains(alarmId)) {
+        if (!isRinging(alarmId)) {
             Log.d(TAG, "Not restoring the notification for $alarmId: it is not ringing.")
             return
         }
@@ -651,6 +668,7 @@ class AlarmService : Service() {
     private fun stopAlarm(id: Int) {
         try {
             audioService?.stopAudio(id)
+            if (silentAlarmId == id) silentAlarmId = null
 
             // Remove from queue if present so stopped alarms never get promoted
             ringingQueue.remove(id)
@@ -659,10 +677,12 @@ class AlarmService : Service() {
             val playingIds = audioService?.getPlayingMediaPlayersIds() ?: listOf()
             ringingAlarmIds = playingIds
 
-            if (playingIds.isEmpty()) {
+            // Nothing audible is not the same as nothing going: stopping one
+            // alarm used to take a silent one's notification down with it.
+            if (playingIds.isEmpty() && silentAlarmId == null) {
                 triggerNextQueuedAlarm()
 
-                if (ringingAlarmIds.isEmpty()) {
+                if (ringingAlarmIds.isEmpty() && silentAlarmId == null) {
                     // No more queued alarms, perform full cleanup
                     AlarmRingingLiveData.instance.update(false)
                     volumeService?.restorePreviousVolume(showSystemUI)
@@ -703,6 +723,7 @@ class AlarmService : Service() {
 
     override fun onDestroy() {
         ringingAlarmIds = listOf()
+        silentAlarmId = null
         ringingQueue.clear()
         queuedAlarmSettings.clear()
 

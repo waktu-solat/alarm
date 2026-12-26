@@ -119,11 +119,11 @@ class AlarmApiImpl(private val context: Context) : AlarmApi {
     }
 
     override fun isRinging(alarmId: Long?): Boolean {
-        val ringingAlarmIds = AlarmService.ringingAlarmIds
         if (alarmId == null) {
-            return ringingAlarmIds.isNotEmpty()
+            return AlarmService.ringingAlarmIds.isNotEmpty() ||
+                AlarmService.silentAlarmId != null
         }
-        return ringingAlarmIds.contains(alarmId.toInt())
+        return AlarmService.isRinging(alarmId.toInt())
     }
 
     override fun setWarningNotificationOnKill(title: String, body: String) {
